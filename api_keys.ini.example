@@ -1,0 +1,35 @@
+; ═══════════════════════════════════════════════════════════════════════
+;  Eric Visual Research - API Key Configuration
+; ═══════════════════════════════════════════════════════════════════════
+;
+;  Copy this file to "api_keys.ini" (remove the .example extension)
+;  and fill in your keys. This file is git-ignored.
+;
+;  Environment variables are checked FIRST and take priority:
+;    SERPER_API_KEY, JINA_API_KEY
+;
+; ═══════════════════════════════════════════════════════════════════════
+
+[api_keys]
+; ── Serper (required for web + image search) ──────────────────────────
+; Get your free key at https://serper.dev
+; Free tier: 2,500 queries/month, no credit card required
+serper = your-serper-api-key-here
+
+; ── Jina Reader (optional, for web page browsing) ─────────────────────
+; Get your key at https://jina.ai/reader
+; Free tier available. Leave commented out to use anonymous free tier.
+; jina = your-jina-api-key-here
+
+; ═══════════════════════════════════════════════════════════════════════
+;  gallery-dl (optional, for social media image download)
+;  gallery-dl lets the node download images from Pinterest, Flickr,
+;  500px, Reddit, Twitter/X, and other sites that block direct access.
+;
+;  If not configured, the node will auto-detect gallery-dl from common
+;  install locations. You only need to set these if auto-detection fails.
+; ═══════════════════════════════════════════════════════════════════════
+
+; [gallery_dl]
+; exe    = C:\path\to\gallery-dl.exe
+; config = C:\path\to\gallery-dl.conf
