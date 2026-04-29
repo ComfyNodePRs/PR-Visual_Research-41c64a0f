@@ -1,0 +1,38 @@
+[project]
+name = "comfyui-eric-visual-research"
+version = "1.0.1"
+description = "Agentic web research nodes for ComfyUI — grounded prompt generation and VL reference description"
+readme = "README.md"
+license = { file = "LICENSE.txt" }
+requires-python = ">=3.10"
+authors = [{ name = "Eric Hiss", email = "eric@rollei.us" }]
+keywords = [
+    "comfyui",
+    "image generation",
+    "web research",
+    "grounded prompts",
+    "visual language model",
+    "agentic",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: Other/Proprietary License",
+    "Operating System :: OS Independent",
+    "Topic :: Multimedia :: Graphics",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "Pillow",
+    "torch",
+]
+
+[project.urls]
+Homepage = "https://github.com/EricRollei/Visual_Research"
+Repository = "https://github.com/EricRollei/Visual_Research"
+"Bug Tracker" = "https://github.com/EricRollei/Visual_Research/issues"
+
+[tool.comfy]
+PublisherId = "ericrollei"
+DisplayName = "Eric Visual Research"
+Icon = ""
+Tags = ["research", "web search", "grounded prompts", "vision-language", "image generation"]

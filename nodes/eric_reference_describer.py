@@ -1,6 +1,16 @@
+# Eric Visual Research - Eric Reference Describer Node
 # Copyright (c) 2026 Eric Hiss. All rights reserved.
-# Licensed under the terms in LICENSE.txt (CC BY-NC 4.0 / Commercial dual license).
-# https://github.com/EricRollei/Eric_Visual_Research
+# License: CC BY-NC 4.0 (non-commercial) / Commercial license — see LICENSE.txt
+# Repository: https://github.com/EricRollei/Visual_Research
+#
+# Third-party acknowledgements:
+#   Qwen3-VL-8B         Alibaba Cloud / Qwen Team  (Apache 2.0)
+#                       https://github.com/QwenLM/Qwen2.5-VL
+#   SGLang              LMSYS / SGLang Team         (Apache 2.0)
+#                       https://github.com/sgl-project/sglang
+#   PyTorch             Meta / PyTorch contributors  (BSD 3-Clause)
+#   Pillow              Jeffrey A. Clark et al.      (HPND)
+#   NumPy               NumPy Developers             (BSD 3-Clause)
 """
 Eric Reference Describer Node
 

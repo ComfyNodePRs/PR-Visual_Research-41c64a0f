@@ -1,6 +1,17 @@
+# Eric Visual Research - ComfyUI Node Package
 # Copyright (c) 2026 Eric Hiss. All rights reserved.
-# Licensed under the terms in LICENSE.txt (CC BY-NC 4.0 / Commercial dual license).
-# https://github.com/EricRollei/Eric_Visual_Research
+# License: CC BY-NC 4.0 (non-commercial) / Commercial license — see LICENSE.txt
+# Repository: https://github.com/EricRollei/Visual_Research
+#
+# Third-party acknowledgements:
+#   Gen-Searcher-8B     fine-tuned Qwen3-VL-8B by Eric Hiss
+#   Qwen3-VL-8B         Alibaba Cloud / Qwen Team  (Apache 2.0)
+#   SGLang              LMSYS / SGLang Team         (Apache 2.0)
+#   Serper Search API   https://serper.dev          (service)
+#   Jina AI Reader      https://jina.ai/reader/     (service)
+#   gallery-dl          Mike Fährmann               (GPL-2.0, external binary)
+#   PyTorch             Meta / PyTorch contributors  (BSD 3-Clause)
+#   Pillow              Jeffrey A. Clark et al.      (HPND)
 """
 Eric Visual Research - ComfyUI Node Package
 

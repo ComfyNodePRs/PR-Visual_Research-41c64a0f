@@ -1,12 +1,30 @@
+# Eric Visual Research - Eric Gen-Searcher Node
 # Copyright (c) 2026 Eric Hiss. All rights reserved.
-# Licensed under the terms in LICENSE.txt (CC BY-NC 4.0 / Commercial dual license).
-# https://github.com/EricRollei/Eric_Visual_Research
+# License: CC BY-NC 4.0 (non-commercial) / Commercial license - see LICENSE.txt
+# Repository: https://github.com/EricRollei/Visual_Research
+#
+# Third-party acknowledgements:
+#   Gen-Searcher-8B     Fine-tuned Qwen3-VL-8B; served via SGLang
+#   Qwen3-VL-8B         Alibaba Cloud / Qwen Team  (Apache 2.0)
+#   SGLang              LMSYS / SGLang Team         (Apache 2.0)
+#   Serper Search API   https://serper.dev
+#   Jina AI Reader      https://jina.ai/reader/
+#   gallery-dl          Mike Fährmann               (GPL-2.0, external binary)
+#   PyTorch             Meta / PyTorch contributors  (BSD 3-Clause)
+#   Pillow              Jeffrey A. Clark et al.      (HPND)
 """
 Eric Gen-Searcher Node
 Agentic web research for grounded image generation using Gen-Searcher-8B.
 
 Platform-agnostic: outputs STRING (grounded prompt) and IMAGE (reference images).
 Works with any downstream generation model - Flux, SDXL, Qwen-Image, etc.
+
+Two-field mode (recommended):
+  base_prompt  - creative/compositional direction ("dramatic low-angle portrait...")
+  search_query - specific subject to research visually ("Zendaya Challengers outfit")
+
+The agent uses search_query for targeted web/image searches, then writes a final
+prompt that fulfills base_prompt enriched with the visual details it discovered.
 
 Author: Eric Hiss (GitHub: EricRollei)
 """
@@ -38,13 +56,11 @@ logger = logging.getLogger(__name__)
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 _CONFIG_PATH  = _PACKAGE_ROOT / "api_keys.ini"
 _REF_MAX_DIM  = 768
-_CANDIDATE_MULTIPLIER = 3  # collect 3x slots so we have fallbacks when downloads fail
+_CANDIDATE_MULTIPLIER = 3
 
-# gallery-dl paths - auto-detected from common locations, or set explicitly
-# in api_keys.ini under [gallery_dl] section
+
 def _find_gallery_dl() -> Tuple[str, str]:
     """Find gallery-dl executable and config from common install locations."""
-    # Check ini config first
     if _CONFIG_PATH.exists():
         cfg = configparser.ConfigParser()
         cfg.read(str(_CONFIG_PATH), encoding="utf-8")
@@ -53,16 +69,12 @@ def _find_gallery_dl() -> Tuple[str, str]:
         if exe and os.path.exists(exe):
             return exe, conf
 
-    # Common Windows locations
     candidates_exe = [
-        # ComfyUI embedded python
         r"A:\Comfy25\ComfyUI_windows_portable\python_embeded\Scripts\gallery-dl.exe",
         r"A:\Comfy_Dec\python_embeded\Scripts\gallery-dl.exe",
-        # Standard Python installs
         os.path.join(os.environ.get("APPDATA", ""), "Python", "Scripts", "gallery-dl.exe"),
         os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python",
                      "Python312", "Scripts", "gallery-dl.exe"),
-        # PATH lookup
         shutil.which("gallery-dl") or "",
     ]
     candidates_conf = [
@@ -83,7 +95,7 @@ _GALLERY_DL_EXE, _GALLERY_DL_CONF = _find_gallery_dl()
 
 _BLOCKED_CDN_DOMAINS = {
     "lookaside.instagram.com", "lookaside.fbsbx.com", "lookaside.facebook.com",
-    "scontent.fbcdn.net",      "scontent.instagram.com",
+    "scontent.fbcdn.net", "scontent.instagram.com",
     "external.fwfw1-1.fna.fbcdn.net", "external.fwfw1-2.fna.fbcdn.net",
     "t.co",
 }
@@ -132,16 +144,36 @@ def _is_gallery_dl_page(url: str) -> bool:
 #  System prompt
 # ---------------------------------------------------------------------------
 
-_GEN_SEARCHER_SYSTEM = """You are Gen-Searcher, an expert AI assistant for knowledge-grounded image generation. Your task is to research the user's image generation prompt, gather visual references, and then write a final detailed image generation prompt.
+_GEN_SEARCHER_SYSTEM = """You are Gen-Searcher, an expert AI assistant for knowledge-grounded image generation. Your task is to research visual references and write a final detailed image generation prompt.
 
 You have access to three tools:
 - search(query): Search the web for text information
 - image_search(query): Search for reference images of a subject
 - browse(url): Read the full content of a web page
 
+## Input Formats
+
+You may receive ONE of two formats:
+
+FORMAT A - Single prompt (research AND generate from the same text):
+  The user's full prompt. Extract searchable visual subjects and research them.
+
+FORMAT B - Separated fields (best results):
+  SEARCH QUERY: <specific subject/terms to research visually>
+  BASE PROMPT: <the creative/compositional direction for the final image>
+
+  When FORMAT B is used:
+  - Use the SEARCH QUERY terms for ALL your web and image searches
+  - The SEARCH QUERY is specific and visual - trust it for search terms
+  - The BASE PROMPT describes the creative intent: lighting, mood, composition,
+    style, camera angle, narrative context
+  - Your final prompt must FULFILL the BASE PROMPT, ENRICHED with the
+    accurate visual details you discovered by researching the SEARCH QUERY
+
 ## Research Strategy
 - Aim for 3-6 searches - enough to be thorough, not exhaustive
 - Prioritize visual details: colors, textures, shapes, proportions, distinctive features
+- For FORMAT B: focus searches tightly on the SEARCH QUERY subject
 - Stop when you have enough visual information to write a complete description
 
 ## CRITICAL - Final Output Format
@@ -151,6 +183,8 @@ When you have enough information, output ONLY a single paragraph of descriptive 
 - Just one flowing paragraph describing exactly what to generate
 - Must be 150-300 words of vivid visual description
 - Start directly with the subject, style, lighting, etc.
+- For FORMAT B: weave BASE PROMPT's creative direction with the visual
+  details you discovered through the SEARCH QUERY research
 
 Example of correct output:
 "A cinematic portrait of a young woman with long dark braided hair, wearing an oversized magenta Adidas hoodie with white logo detailing on the hood panels, standing on a red clay tennis court. The hoodie features drawstring closures and a relaxed athletic fit. She wears white tennis shorts and clean white sneakers. Soft afternoon light falls from the left, casting gentle shadows. The background shows blurred court lines and a net. Shot at eye level with a medium telephoto perspective, shallow depth of field. Photorealistic, high detail."
@@ -307,7 +341,6 @@ def _download_direct(url: str, timeout: int = 10) -> Optional[Image.Image]:
 
 def _download_with_gallery_dl(page_url: str, timeout: int = 45) -> Optional[Image.Image]:
     if not _GALLERY_DL_EXE or not os.path.exists(_GALLERY_DL_EXE):
-        print(f"[EricGenSearcher] gallery-dl not found")
         return None
     tmp_dir = tempfile.mkdtemp(prefix="gensearch_")
     try:
@@ -500,22 +533,70 @@ def _execute_tool(fn_name, fn_args, serper_key, jina_key,
 
 
 # ---------------------------------------------------------------------------
+#  Build user message - handles single-prompt and two-field formats
+# ---------------------------------------------------------------------------
+
+def _build_user_message(base_prompt: str, search_query: str) -> str:
+    """Construct the user message for the agent.
+
+    Two-field format (FORMAT B) when search_query is provided:
+      Separates the visual search subject from the creative direction,
+      giving the model clear guidance on what to search for vs what to
+      generate. Produces better-targeted image searches and more accurate
+      visual descriptions than prompting with a combined creative prompt.
+
+    Single-prompt format (FORMAT A) when search_query is blank:
+      Original behaviour - agent extracts its own search terms from the prompt.
+    """
+    sq = search_query.strip()
+    bp = base_prompt.strip()
+
+    if sq:
+        return (
+            f"SEARCH QUERY (use these specific terms for your web and image searches):\n"
+            f"{sq}\n\n"
+            f"BASE PROMPT (the creative/compositional direction for the final image):\n"
+            f"{bp}\n\n"
+            f"Research the SEARCH QUERY to discover accurate visual details and find "
+            f"reference images. Then write a final image generation prompt that fulfills "
+            f"the BASE PROMPT, enriched with the visual details you discovered."
+        )
+    else:
+        return bp
+
+
+# ---------------------------------------------------------------------------
 #  Agent loop
 # ---------------------------------------------------------------------------
 
 def _run_agent_loop(
-    prompt, api_url, model, serper_key, jina_key,
-    max_hops=8, enable_browse=True, max_ref_images=4,
+    base_prompt:    str,
+    search_query:   str,
+    api_url:        str,
+    model:          str,
+    serper_key:     str,
+    jina_key:       str,
+    max_hops:       int  = 8,
+    enable_browse:  bool = True,
+    max_ref_images: int  = 4,
 ) -> Tuple[str, List[Dict], str]:
+    """Multi-hop research loop.
+
+    Returns (grounded_prompt, image_entries, search_log).
+    Uses search_query for targeted searches when provided.
+    """
     max_candidates = max_ref_images * _CANDIDATE_MULTIPLIER
+
+    user_message = _build_user_message(base_prompt, search_query)
+
     messages = [
         {"role": "system", "content": _GEN_SEARCHER_SYSTEM},
-        {"role": "user",   "content": prompt},
+        {"role": "user",   "content": user_message},
     ]
     image_entries: List[Dict] = []
     log_lines:     List[str]  = []
     hops     = 0
-    grounded = prompt
+    grounded = base_prompt  # safe fallback
 
     while hops < max_hops:
         response   = _chat_completion(api_url, messages, _TOOLS, model, max_tokens=2048)
@@ -530,7 +611,7 @@ def _run_agent_loop(
             grounded = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
             grounded = re.sub(r"<tool_call>.*", "", grounded, flags=re.DOTALL).strip()
             if not grounded:
-                grounded = prompt
+                grounded = base_prompt
             if _is_analysis_output(grounded):
                 grounded = _cleanup_prompt(grounded, api_url, model, messages + [message])
             break
@@ -562,9 +643,9 @@ def _run_agent_loop(
                 "no explanations. Start with the subject."
             ),
         })
-        resp = _chat_completion(api_url, messages, None, model, max_tokens=1024)
+        resp     = _chat_completion(api_url, messages, None, model, max_tokens=1024)
         content  = resp["choices"][0]["message"].get("content", "").strip()
-        grounded = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip() or prompt
+        grounded = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip() or base_prompt
         if _is_analysis_output(grounded):
             grounded = _cleanup_prompt(grounded, api_url, model, messages)
 
@@ -624,17 +705,24 @@ class EricGenSearcherNode:
     """
     Agentic web research for grounded image generation.
 
-    Sends your prompt to a running Gen-Searcher-8B model (via SGLang),
-    which autonomously searches the web for text information and visual
-    references, then returns a grounded prompt + reference images.
+    TWO-FIELD MODE (recommended):
+      search_query - specific subject to research visually
+                     e.g. "Zendaya Challengers movie tennis outfit"
+      base_prompt  - creative/compositional direction
+                     e.g. "dramatic low-angle portrait, golden hour, fashion photography"
+
+      The agent searches for search_query to get accurate visual details,
+      then writes a prompt that fulfills base_prompt enriched with those details.
+      Better image searches + better final prompt than single-field mode.
+
+    SINGLE-FIELD MODE (backward compatible):
+      Leave search_query blank. The agent extracts its own search terms
+      from base_prompt. Same as previous behaviour.
 
     PLATFORM AGNOSTIC - outputs wire into any generation node:
       grounded_prompt → any STRING prompt input (Flux, SDXL, Qwen-Image, etc.)
       ref_image_1..4  → any IMAGE input or Eric Reference Describer
-      reference_images → batch IMAGE for multi-image nodes
-
-    See docs/SERVER_SETUP.md for SGLang server setup instructions.
-    See api_keys.ini.example for API key configuration.
+      reference_images → batch IMAGE tensor
     """
 
     CATEGORY     = "Eric/VisualResearch"
@@ -647,24 +735,45 @@ class EricGenSearcherNode:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "prompt": ("STRING", {
+                "base_prompt": ("STRING", {
                     "multiline": True,
-                    "default":   "a portrait of ...",
-                    "tooltip":   "Your image generation concept. Gen-Searcher researches it and writes a detailed grounded prompt.",
+                    "default":   "",
+                    "tooltip":   (
+                        "The creative/compositional direction for the final image.\n"
+                        "Describe mood, lighting, style, camera angle, narrative.\n"
+                        "Examples:\n"
+                        "  'dramatic low-angle portrait, golden hour, shallow depth of field'\n"
+                        "  'fashion editorial, studio lighting, minimalist background'\n\n"
+                        "If search_query is blank, this is also used as the search prompt\n"
+                        "(original single-field behaviour)."
+                    ),
                 }),
                 "agent_api_url": ("STRING", {
                     "default": "http://localhost:30000",
                     "tooltip": (
                         "URL of the running SGLang server.\n"
-                        "See docs/SERVER_SETUP.md for setup instructions.\n"
-                        "Default: http://localhost:30000"
+                        "See docs/SERVER_SETUP.md for setup instructions."
                     ),
                 }),
             },
             "optional": {
+                "search_query": ("STRING", {
+                    "multiline": False,
+                    "default":   "",
+                    "tooltip":   (
+                        "Specific subject/terms to search for visually (recommended).\n"
+                        "Keep this focused and visual - it drives the web and image searches.\n"
+                        "Examples:\n"
+                        "  'Zendaya Challengers movie tennis outfit'\n"
+                        "  'Stephen Miller politician appearance'\n"
+                        "  'Ferrari SF-23 F1 car cockpit interior'\n"
+                        "  'Art Deco architecture New York Chrysler building'\n\n"
+                        "Leave blank to use base_prompt for searches (original behaviour)."
+                    ),
+                }),
                 "model_name": ("STRING", {
                     "default": "",
-                    "tooltip": "Model name override. Leave blank to auto-detect from server.",
+                    "tooltip": "Model name override. Leave blank to auto-detect.",
                 }),
                 "max_hops": ("INT", {
                     "default": 8, "min": 1, "max": 20, "step": 1,
@@ -676,18 +785,17 @@ class EricGenSearcherNode:
                 }),
                 "enable_browse": ("BOOLEAN", {
                     "default": True,
-                    "tooltip": "Allow reading full web pages via Jina for deeper detail. Disable for faster runs.",
+                    "tooltip": "Allow reading full web pages via Jina. Disable for faster runs.",
                 }),
                 "fallback_on_error": ("BOOLEAN", {
                     "default": True,
-                    "tooltip": "Return original prompt if server is unreachable rather than failing.",
+                    "tooltip": "Return original prompt if server unreachable, rather than failing.",
                 }),
                 "use_instagram": ("BOOLEAN", {
                     "default": False,
                     "tooltip": (
                         "Allow gallery-dl to download from Instagram.\n"
-                        "WARNING: Use only with a dedicated dummy account.\n"
-                        "Instagram flags automated access aggressively."
+                        "WARNING: Use only with a dedicated dummy account."
                     ),
                 }),
                 "use_facebook": ("BOOLEAN", {
@@ -701,13 +809,14 @@ class EricGenSearcherNode:
         }
 
     @classmethod
-    def IS_CHANGED(cls, prompt, **kwargs):
+    def IS_CHANGED(cls, base_prompt, search_query="", **kwargs):
         return float("nan")  # always re-run
 
     def research(
         self,
-        prompt:            str,
+        base_prompt:       str,
         agent_api_url:     str  = "http://localhost:30000",
+        search_query:      str  = "",
         model_name:        str  = "",
         max_hops:          int  = 8,
         ref_image_count:   int  = 4,
@@ -721,34 +830,46 @@ class EricGenSearcherNode:
         if not serper_key:
             print(f"[EricGenSearcher] WARNING: No Serper key found.\n"
                   f"  Add to {_CONFIG_PATH}:  serper = your-key\n"
-                  f"  Or set env var SERPER_API_KEY\n"
-                  f"  Get a free key at https://serper.dev")
+                  f"  Or set env var SERPER_API_KEY")
 
         model = model_name.strip() if model_name.strip() else _detect_model(agent_api_url)
+
+        # Log which mode we're using
+        sq = search_query.strip()
+        if sq:
+            print(f"[EricGenSearcher] TWO-FIELD MODE")
+            print(f"[EricGenSearcher] search_query: {sq[:100]}")
+            print(f"[EricGenSearcher] base_prompt:  {base_prompt[:100]}{'...' if len(base_prompt) > 100 else ''}")
+        else:
+            print(f"[EricGenSearcher] SINGLE-FIELD MODE (no search_query)")
+            print(f"[EricGenSearcher] base_prompt: {base_prompt[:100]}{'...' if len(base_prompt) > 100 else ''}")
+
         print(f"[EricGenSearcher] model={model}  url={agent_api_url}")
-        print(f"[EricGenSearcher] prompt: {prompt[:100]}{'...' if len(prompt) > 100 else ''}")
 
         if _GALLERY_DL_EXE:
             platforms = ["Pinterest/Flickr/500px/Reddit/Twitter"]
             if use_instagram: platforms.append("Instagram ⚠")
             if use_facebook:  platforms.append("Facebook ⚠")
             print(f"[EricGenSearcher] gallery-dl: {', '.join(platforms)}")
-        else:
-            print(f"[EricGenSearcher] gallery-dl not found - direct download only")
 
         placeholder = torch.ones(1, _REF_MAX_DIM, _REF_MAX_DIM, 3) * 0.5
 
         try:
             grounded, image_entries, search_log = _run_agent_loop(
-                prompt=prompt, api_url=agent_api_url, model=model,
-                serper_key=serper_key, jina_key=jina_key,
-                max_hops=max_hops, enable_browse=enable_browse,
-                max_ref_images=ref_image_count,
+                base_prompt    = base_prompt,
+                search_query   = sq,
+                api_url        = agent_api_url,
+                model          = model,
+                serper_key     = serper_key,
+                jina_key       = jina_key,
+                max_hops       = max_hops,
+                enable_browse  = enable_browse,
+                max_ref_images = ref_image_count,
             )
         except RuntimeError as e:
             if fallback_on_error:
                 print(f"[EricGenSearcher] ERROR (fallback): {e}")
-                return (prompt, placeholder, f"ERROR: {e}",
+                return (base_prompt, placeholder, f"ERROR: {e}",
                         placeholder, placeholder, placeholder, placeholder)
             raise
 

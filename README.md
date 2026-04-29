@@ -32,6 +32,48 @@ when using web thumbnails with edit-mode models.
 
 ---
 
+## Example Workflow
+
+An example ComfyUI workflow is included in the `workflows/` folder.
+Open `workflows/workflow.png` in ComfyUI to load it directly (the PNG embeds the full
+workflow JSON).
+
+### Full workflow overview
+
+![Full workflow](workflows/workflow.png)
+
+### Prompting — Gen-Searcher research and grounded prompt
+
+The Gen-Searcher node takes your brief subject description, performs multi-hop web research
+(text search, image search, optional page browsing), and outputs a rich grounded prompt
+along with up to four reference images.
+
+![Prompting section](workflows/Gen_Search_Prompting.png)
+
+### Visual search results
+
+Reference images retrieved from the web and returned as individual IMAGE outputs and a
+combined batch tensor.
+
+![Search results](workflows/Results.png)
+
+### Generation
+
+The grounded prompt and (optionally) the combined reference description feed into the
+generation node of your choice.
+
+![Generation example](workflows/Generation_example.png)
+
+### Post-processing — sharpening and segmentation
+
+Optional post-processing stage using Richardson-Lucy deconvolution, Smart Sharpening,
+subject segmentation masking (SAM + GroundingDINO), depth estimation, and metadata
+embedding before saving.
+
+![Sharpening and post-processing](workflows/Sharpening.png)
+
+---
+
 ## Typical Workflows
 
 ### With any text-to-image model
