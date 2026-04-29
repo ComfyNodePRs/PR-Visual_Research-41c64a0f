@@ -29,3 +29,9 @@ gensearch_*/
 
 # Test outputs
 *.tmp
+
+# Editor history
+.history/
+
+# Build artifacts
+*.zip
